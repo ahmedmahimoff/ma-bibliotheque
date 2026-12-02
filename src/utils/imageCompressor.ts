@@ -1,9 +1,13 @@
+import wasmUrl from '@jsquash/webp/codec/enc/webp_enc.wasm?url';
+import wasmSimdUrl from '@jsquash/webp/codec/enc/webp_enc_simd.wasm?url';
+
 const MAX_WIDTH = 800;
 const MAX_HEIGHT = 1200;
 export const MAX_BYTES = 204_800; // 200 Ko
 const START_QUALITY = 0.88;
 const QUALITY_STEP = 0.05;
 const MIN_QUALITY = 0.5;
+let webpEncoderReady: Promise<void> | undefined;
 
 export class CoverFetchError extends Error {}
 
@@ -61,19 +65,71 @@ export async function fetchBestCover(urls: string[]): Promise<Blob> {
 
 /* ---------- Compression WebP ≤ 200 Ko ---------- */
 
-function canvasToWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+function canvasToWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) reject(new Error('Échec de la conversion de l’image.'));
-        else if (blob.type !== 'image/webp')
-          reject(new Error('Ce navigateur ne sait pas encoder en WebP. Utilise Chrome, Edge ou Firefox.'));
-        else resolve(blob);
-      },
-      'image/webp',
-      quality,
-    );
+    try {
+      canvas.toBlob(resolve, 'image/webp', quality);
+    } catch (error) {
+      reject(error);
+    }
   });
+}
+
+async function loadImage(source: Blob): Promise<{
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+  close: () => void;
+}> {
+  try {
+    const bitmap = await createImageBitmap(source);
+    return {
+      image: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      close: () => bitmap.close(),
+    };
+  } catch {
+    const url = URL.createObjectURL(source);
+    try {
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const element = new Image();
+        element.onload = () => resolve(element);
+        element.onerror = () => reject(new Error('Décodage de l’image impossible.'));
+        element.src = url;
+      });
+      return {
+        image,
+        width: image.naturalWidth,
+        height: image.naturalHeight,
+        close: () => {},
+      };
+    } catch {
+      throw new Error(
+        'Le format de cette image n’est pas décodable par ce navigateur. Les fichiers HEIC, par exemple, doivent être convertis en JPEG ou PNG avant l’importation.',
+      );
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+async function encodeWebp(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  quality: number,
+): Promise<Blob> {
+  const nativeBlob = await canvasToWebp(canvas, quality);
+  if (nativeBlob?.type === 'image/webp') return nativeBlob;
+
+  const { default: encode, init } = await import('@jsquash/webp/encode');
+  webpEncoderReady ??= init({
+    locateFile: (path: string) => (path.endsWith('_simd.wasm') ? wasmSimdUrl : wasmUrl),
+  }).then(() => undefined);
+  await webpEncoderReady;
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const encoded = await encode(imageData, { quality: Math.round(quality * 100) });
+  return new Blob([encoded], { type: 'image/webp' });
 }
 
 /**
@@ -82,32 +138,32 @@ function canvasToWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob>
  * Filet de sécurité : si 0.50 ne suffit pas, on réduit aussi les dimensions.
  */
 export async function compressToWebp(source: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(source);
+  const decoded = await loadImage(source);
   try {
-    let scale = Math.min(1, MAX_WIDTH / bitmap.width, MAX_HEIGHT / bitmap.height);
+    let scale = Math.min(1, MAX_WIDTH / decoded.width, MAX_HEIGHT / decoded.height);
 
     for (let pass = 0; pass < 6; pass++) {
-      const w = Math.max(1, Math.round(bitmap.width * scale));
-      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const w = Math.max(1, Math.round(decoded.width * scale));
+      const h = Math.max(1, Math.round(decoded.height * scale));
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Canvas indisponible sur ce navigateur.');
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(bitmap, 0, 0, w, h);
+      ctx.drawImage(decoded.image, 0, 0, w, h);
 
       let quality = START_QUALITY;
-      let blob = await canvasToWebp(canvas, quality);
+      let blob = await encodeWebp(canvas, ctx, quality);
       while (blob.size > MAX_BYTES && quality > MIN_QUALITY) {
         quality = Math.max(MIN_QUALITY, Math.round((quality - QUALITY_STEP) * 100) / 100);
-        blob = await canvasToWebp(canvas, quality);
+        blob = await encodeWebp(canvas, ctx, quality);
       }
       if (blob.size <= MAX_BYTES) return blob;
       scale *= 0.85;
     }
     throw new Error('Impossible de réduire cette image sous 200 Ko.');
   } finally {
-    bitmap.close();
+    decoded.close();
   }
 }
