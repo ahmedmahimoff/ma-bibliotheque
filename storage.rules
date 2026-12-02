@@ -1,0 +1,19 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Remplace par l'UID de ton compte administrateur
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == 's4XDniZw7tOyNxyRNnDykkWKXIh1';
+    }
+
+    // Couvertures : lecture publique, écriture admin (WebP, < 300 Ko par sécurité)
+    match /covers/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.size < 300 * 1024
+        && request.resource.contentType == 'image/webp';
+      allow delete: if isAdmin();
+    }
+  }
+}

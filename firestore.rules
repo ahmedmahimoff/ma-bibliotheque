@@ -1,0 +1,21 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Remplace par l'UID de ton compte administrateur (Console > Authentication > Utilisateurs)
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == 's4XDniZw7tOyNxyRNnDykkWKXIh1';
+    }
+
+    // Livres : lecture publique, écriture réservée à l'admin
+    match /books/{bookId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Prêts : strictement privés (lecture ET écriture admin)
+    match /loans/{loanId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

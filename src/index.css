@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { color-scheme: dark; }
+  body { @apply bg-ink text-white antialiased; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: #14181C; }
+  ::-webkit-scrollbar-thumb { background: #2C3440; border-radius: 6px; }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-md border border-line bg-card px-3 py-2 text-sm text-white placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply btn bg-accent text-ink hover:bg-accent/85; }
+  .btn-ghost { @apply btn border border-line bg-card text-white hover:border-muted/60; }
+  .btn-danger { @apply btn border border-danger/50 bg-transparent text-danger hover:bg-danger/10; }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-ink px-2.5 py-1 text-xs text-muted;
+  }
+  .label { @apply mb-1 block text-xs font-medium text-muted; }
+}
