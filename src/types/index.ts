@@ -51,11 +51,19 @@ export interface LoanInput {
   dueDate: string;
 }
 
+export type LookupSource = 'googlebook' | 'openlibrary' | 'bnf' | 'wikidata';
+
 export interface LookupResult {
-  source: 'google' | 'openlibrary';
+  source: LookupSource;
   draft: Omit<BookDraft, 'shelf'>;
   /** URLs candidates de couverture (la meilleure résolution est choisie à l'enregistrement). */
   coverUrls: string[];
+  sources?: Partial<
+    Record<
+      'cover' | 'title' | 'author' | 'description' | 'pageCount' | 'themes',
+      LookupSource
+    >
+  >;
 }
 
 export interface FilterState {

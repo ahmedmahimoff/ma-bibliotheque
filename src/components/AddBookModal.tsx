@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Loader2, Search } from 'lucide-react';
-import type { BookDraft, Shelf } from '../types';
+import type { BookDraft, LookupResult, Shelf } from '../types';
 import { lookupIsbn, normalizeIsbn } from '../services/bookApi';
 import Modal from './Modal';
 import BookFormModal from './BookFormModal';
@@ -28,6 +28,7 @@ export default function AddBookModal({ defaultShelf, onSubmit, onClose }: Props)
     shelf: defaultShelf,
   });
   const [coverUrls, setCoverUrls] = useState<string[]>([]);
+  const [lookupSources, setLookupSources] = useState<LookupResult['sources']>();
   const [notice, setNotice] = useState('');
 
   async function search(e: FormEvent) {
@@ -44,13 +45,13 @@ export default function AddBookModal({ defaultShelf, onSubmit, onClose }: Props)
       if (result) {
         setInitial({ ...result.draft, shelf: defaultShelf });
         setCoverUrls(result.coverUrls);
-        setNotice(
-          `Informations trouvées via ${result.source === 'google' ? 'Google Books' : 'Open Library'}. Vérifie et corrige si besoin avant d’enregistrer.`,
-        );
+        setLookupSources(result.sources);
+        setNotice('Informations trouvées dans plusieurs catalogues. Vérifie et corrige si besoin avant d’enregistrer.');
       } else {
         setInitial((prev) => ({ ...prev, isbn }));
         setCoverUrls([]);
-        setNotice('ISBN introuvable sur Google Books et Open Library. Remplis les champs à la main.');
+        setLookupSources(undefined);
+        setNotice('ISBN introuvable dans les catalogues disponibles. Remplis les champs à la main.');
       }
       setStep('form');
     } finally {
@@ -61,6 +62,7 @@ export default function AddBookModal({ defaultShelf, onSubmit, onClose }: Props)
   function manual() {
     setInitial((prev) => ({ ...prev, isbn: normalizeIsbn(isbnInput) ?? isbnInput.trim() }));
     setCoverUrls([]);
+    setLookupSources(undefined);
     setNotice('');
     setStep('form');
   }
@@ -71,6 +73,7 @@ export default function AddBookModal({ defaultShelf, onSubmit, onClose }: Props)
         mode="create"
         initial={initial}
         externalCoverUrls={coverUrls}
+        lookupSources={lookupSources}
         notice={notice}
         onSubmit={onSubmit}
         onCancel={() => setStep('isbn')}

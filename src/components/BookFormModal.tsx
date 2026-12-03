@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Loader2, Upload, X } from 'lucide-react';
-import type { BookDraft, Shelf } from '../types';
+import type { BookDraft, LookupResult, Shelf } from '../types';
 import { CoverFetchError, compressToWebp, fetchBestCover } from '../utils/imageCompressor';
 import Modal from './Modal';
 
@@ -12,6 +12,8 @@ interface Props {
   existingCoverUrl?: string;
   /** Couvertures proposées par les APIs (mode création). */
   externalCoverUrls?: string[];
+  /** Provenance des champs pré-remplis par une recherche ISBN. */
+  lookupSources?: LookupResult['sources'];
   notice?: string;
   onSubmit: (draft: BookDraft, cover: Blob | null) => Promise<void>;
   onCancel: () => void;
@@ -27,6 +29,7 @@ export default function BookFormModal({
   initial,
   existingCoverUrl = '',
   externalCoverUrls = [],
+  lookupSources,
   notice,
   onSubmit,
   onCancel,
@@ -48,6 +51,9 @@ export default function BookFormModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [coverError, setCoverError] = useState<string | null>(null);
+  const [googleSearchError, setGoogleSearchError] = useState<string | null>(null);
+  const [clipboardFeedback, setClipboardFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const clipboardFeedbackTimeout = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!file) {
@@ -59,9 +65,67 @@ export default function BookFormModal({
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  useEffect(
+    () => () => {
+      if (clipboardFeedbackTimeout.current !== undefined) {
+        window.clearTimeout(clipboardFeedbackTimeout.current);
+      }
+    },
+    [],
+  );
+
   const externalPreview = mode === 'create' && !dropExternal ? externalCoverUrls[0] || null : null;
   const previewSrc = filePreview ?? externalPreview ?? (existingCoverUrl || null);
   const showPreview = previewSrc !== null && !(previewSrc === externalPreview && previewBroken);
+  const sourceLabels: { key: keyof NonNullable<LookupResult['sources']>; label: string }[] = [
+    { key: 'cover', label: 'cover' },
+    { key: 'title', label: 'titre' },
+    { key: 'author', label: 'author' },
+    { key: 'description', label: 'desc' },
+    { key: 'pageCount', label: 'pages' },
+    { key: 'themes', label: 'themes' },
+  ];
+  const provenance = sourceLabels
+    .filter(({ key }) => lookupSources?.[key])
+    .map(({ key, label }) => `${label}: ${lookupSources?.[key]}`)
+    .join('; ');
+
+  function searchGoogle() {
+    const trimmedTitle = title.trim();
+    const trimmedAuthor = author.trim();
+    if (!trimmedTitle && !trimmedAuthor) {
+      setGoogleSearchError('Veuillez renseigner au moins le titre ou l’auteur avant de rechercher.');
+      return;
+    }
+
+    setGoogleSearchError(null);
+    const query = [trimmedTitle, trimmedAuthor, 'résumé 4eme de couverture'].filter(Boolean).join(' ');
+    window.open(
+      `https://www.google.com/search?q=${encodeURIComponent(query)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+  }
+
+  async function pasteDescription() {
+    if (clipboardFeedbackTimeout.current !== undefined) {
+      window.clearTimeout(clipboardFeedbackTimeout.current);
+    }
+    setClipboardFeedback(null);
+    try {
+      setDescription((await navigator.clipboard.readText()).trim());
+      setClipboardFeedback({ message: 'Collé ✓', error: false });
+      clipboardFeedbackTimeout.current = window.setTimeout(() => {
+        setClipboardFeedback(null);
+        clipboardFeedbackTimeout.current = undefined;
+      }, 2000);
+    } catch {
+      setClipboardFeedback({
+        message: 'Accès au presse-papiers refusé.',
+        error: true,
+      });
+    }
+  }
 
   function commitTheme(raw: string): string[] {
     const t = raw.trim().replace(/,+$/, '').trim();
@@ -136,6 +200,11 @@ export default function BookFormModal({
     <Modal wide title={mode === 'create' ? 'Vérifier et enregistrer' : 'Modifier le livre'} onClose={onCancel}>
       <form onSubmit={handleForm} className="space-y-5">
         {notice && <p className="rounded-md border border-line bg-ink px-3 py-2 text-sm text-muted">{notice}</p>}
+        {provenance && (
+          <p className="rounded-md border border-[#2C3440] bg-[#14181C] px-3 py-2 font-mono text-xs text-[#99AABB]">
+            [{provenance}]
+          </p>
+        )}
 
         <div className="grid gap-5 sm:grid-cols-[170px_1fr]">
           <div className="space-y-2">
@@ -180,12 +249,29 @@ export default function BookFormModal({
           <div className="space-y-4">
             <div>
               <label className="label" htmlFor="f-title">Titre *</label>
-              <input id="f-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+              <input
+                id="f-title"
+                className="input"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setGoogleSearchError(null);
+                }}
+                autoFocus
+              />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="f-author">Auteur</label>
-                <input id="f-author" className="input" value={author} onChange={(e) => setAuthor(e.target.value)} />
+                <input
+                  id="f-author"
+                  className="input"
+                  value={author}
+                  onChange={(e) => {
+                    setAuthor(e.target.value);
+                    setGoogleSearchError(null);
+                  }}
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -201,6 +287,20 @@ export default function BookFormModal({
             <div>
               <label className="label" htmlFor="f-desc">Description</label>
               <textarea id="f-desc" className="input min-h-[110px] resize-y" value={description} onChange={(e) => setDescription(e.target.value)} />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button type="button" className="btn-ghost text-xs" onClick={searchGoogle}>
+                  Rechercher sur Google
+                </button>
+                <button type="button" className="btn-ghost text-xs" onClick={() => void pasteDescription()}>
+                  Coller
+                </button>
+                {clipboardFeedback && (
+                  <span className={`text-xs ${clipboardFeedback.error ? 'text-red-400' : 'text-muted'}`}>
+                    {clipboardFeedback.message}
+                  </span>
+                )}
+              </div>
+              {googleSearchError && <p className="mt-1 text-xs text-red-400">{googleSearchError}</p>}
             </div>
             <div>
               <label className="label" htmlFor="f-themes">Thèmes (Entrée ou virgule pour ajouter)</label>
