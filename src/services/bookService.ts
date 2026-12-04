@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
 import type { Book, BookDraft } from '../types';
@@ -31,9 +31,11 @@ export async function createBook(draft: BookDraft, cover: Blob | null): Promise<
     coverUrl = up.url;
   }
   const now = new Date().toISOString();
+  const { purchaseLink, ...bookDraft } = draft;
   const book: Book = {
     id,
-    ...draft,
+    ...bookDraft,
+    ...(purchaseLink ? { purchaseLink } : {}),
     coverStoragePath,
     coverUrl,
     readingStatus: 'unread',
@@ -57,8 +59,16 @@ export async function updateBook(book: Book, patch: BookPatch, cover?: Blob | nu
     full.coverUrl = up.url;
   }
   const updatedAt = new Date().toISOString();
-  await updateDoc(doc(db, 'books', book.id), { ...full, updatedAt });
-  return { ...book, ...full, updatedAt };
+  const hasPurchaseLink = Object.prototype.hasOwnProperty.call(patch, 'purchaseLink');
+  const { purchaseLink, ...fields } = full;
+  await updateDoc(doc(db, 'books', book.id), {
+    ...fields,
+    ...(hasPurchaseLink ? { purchaseLink: purchaseLink ?? deleteField() } : {}),
+    updatedAt,
+  });
+  const updatedBook: Book = { ...book, ...full, updatedAt };
+  if (hasPurchaseLink && !purchaseLink) delete updatedBook.purchaseLink;
+  return updatedBook;
 }
 
 export async function deleteBook(book: Book): Promise<void> {

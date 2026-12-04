@@ -2,17 +2,19 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import type { BookDraft, LookupResult, Shelf } from '../types';
+import type { LibraryMetadata } from '../hooks/useLibraryMetadata';
 import { lookupIsbn, normalizeIsbn } from '../services/bookApi';
 import Modal from './Modal';
 import BookFormModal from './BookFormModal';
 
 interface Props {
+  metadata: LibraryMetadata;
   defaultShelf: Shelf;
   onSubmit: (draft: BookDraft, cover: Blob | null) => Promise<void>;
   onClose: () => void;
 }
 
-export default function AddBookModal({ defaultShelf, onSubmit, onClose }: Props) {
+export default function AddBookModal({ metadata, defaultShelf, onSubmit, onClose }: Props) {
   const [step, setStep] = useState<'isbn' | 'form'>('isbn');
   const [isbnInput, setIsbnInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,6 +73,7 @@ export default function AddBookModal({ defaultShelf, onSubmit, onClose }: Props)
     return (
       <BookFormModal
         mode="create"
+        metadata={metadata}
         initial={initial}
         externalCoverUrls={coverUrls}
         lookupSources={lookupSources}

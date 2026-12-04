@@ -8,6 +8,13 @@ export const STATUS_LABELS: Record<ReadingStatus, string> = {
   read: 'Lu',
 };
 
+export interface PurchaseLinkPreview {
+  url: string;
+  title: string;
+  imageUrl?: string;
+  siteName: string;
+}
+
 export interface Book {
   id: string;
   isbn: string;
@@ -23,6 +30,7 @@ export interface Book {
   currentPage: number;
   review: string;
   activeLoanId: string | null;
+  purchaseLink?: PurchaseLinkPreview;
   createdAt: string;
   updatedAt: string;
 }
@@ -31,7 +39,7 @@ export interface Book {
 export type BookDraft = Pick<
   Book,
   'isbn' | 'title' | 'author' | 'description' | 'pageCount' | 'themes' | 'shelf'
->;
+> & Pick<Book, 'purchaseLink'>;
 
 export interface Loan {
   id: string;

@@ -6,6 +6,7 @@ import type { BookPatch } from '../services/bookService';
 import { formatDate } from '../utils/dates';
 import { progressPct } from '../utils/progress';
 import Modal from './Modal';
+import PurchaseLinkCard from './PurchaseLinkCard';
 
 interface Props {
   book: Book;
@@ -130,6 +131,13 @@ export default function BookDetailModal({
           <p className="whitespace-pre-line text-sm leading-relaxed text-muted">
             {book.description || 'Pas de résumé.'}
           </p>
+
+          {book.purchaseLink && (
+            <section className="space-y-2">
+              <h4 className="text-sm font-semibold">Lien en ligne</h4>
+              <PurchaseLinkCard purchaseLink={book.purchaseLink} fallbackCoverUrl={book.coverUrl} />
+            </section>
+          )}
 
           {/* Suivi de lecture */}
           <section className="space-y-3 rounded-lg border border-line bg-ink p-4">

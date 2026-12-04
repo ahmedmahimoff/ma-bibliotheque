@@ -3,8 +3,9 @@ import { Loader2 } from 'lucide-react';
 import { isFirebaseConfigured } from './lib/firebase';
 import { useAuth } from './hooks/useAuth';
 import { useLibrary } from './hooks/useLibrary';
+import { useLibraryMetadata } from './hooks/useLibraryMetadata';
 import type { FilterState, Loan, Tab } from './types';
-import { applyFilters, EMPTY_FILTERS, uniqueSorted } from './utils/filters';
+import { applyFilters, EMPTY_FILTERS } from './utils/filters';
 import { todayStr } from './utils/dates';
 import Header from './components/Header';
 import FilterBar from './components/FilterBar';
@@ -46,6 +47,7 @@ function Library() {
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [modal, setModal] = useState<ModalState>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const metadata = useLibraryMetadata(lib.books);
 
   // Onglet « Prêts » et modales admin : fermés dès que l'admin se déconnecte
   useEffect(() => {
@@ -63,8 +65,6 @@ function Library() {
     () => new Set(lib.loans.filter((l) => !l.returnedAt && l.dueDate < today).map((l) => l.bookId)),
     [lib.loans, today],
   );
-  const authors = useMemo(() => uniqueSorted(lib.books.map((b) => b.author)), [lib.books]);
-  const themes = useMemo(() => uniqueSorted(lib.books.flatMap((b) => b.themes)), [lib.books]);
   const shelfBooks = useMemo(
     () => (tab === 'loans' ? [] : lib.books.filter((b) => b.shelf === tab)),
     [lib.books, tab],
@@ -158,8 +158,8 @@ function Library() {
             <FilterBar
               filters={filters}
               onChange={setFilters}
-              authors={authors}
-              themes={themes}
+              authors={metadata.authors}
+              themes={metadata.themes}
               shown={visible.length}
               total={shelfBooks.length}
             />
@@ -185,6 +185,7 @@ function Library() {
 
       {modal?.kind === 'add' && isAdmin && (
         <AddBookModal
+          metadata={metadata}
           defaultShelf={tab === 'wishlist' ? 'wishlist' : 'library'}
           onClose={() => setModal(null)}
           onSubmit={async (draft, cover) => {
@@ -222,6 +223,7 @@ function Library() {
       {modal?.kind === 'edit' && current && isAdmin && (
         <BookFormModal
           mode="edit"
+          metadata={metadata}
           initial={{
             isbn: current.isbn,
             title: current.title,
@@ -230,6 +232,7 @@ function Library() {
             pageCount: current.pageCount,
             themes: current.themes,
             shelf: current.shelf,
+            purchaseLink: current.purchaseLink,
           }}
           existingCoverUrl={current.coverUrl}
           onCancel={() => setModal({ kind: 'detail', id: current.id })}

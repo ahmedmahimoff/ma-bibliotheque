@@ -1,4 +1,5 @@
 import type { Book, FilterState } from '../types';
+import { extraireCoAuteurs } from './normalizers';
 
 export const EMPTY_FILTERS: FilterState = { query: '', author: '', theme: '', status: 'all' };
 
@@ -25,7 +26,9 @@ export function applyFilters(books: Book[], f: FilterState): Book[] {
 
   return books.filter((b) => {
     if (f.status !== 'all' && b.readingStatus !== f.status) return false;
-    if (author && normalize(b.author) !== author) return false;
+    if (author && !extraireCoAuteurs(b.author).some((bookAuthor) => normalize(bookAuthor) === author)) {
+      return false;
+    }
     if (theme && !b.themes.some((t) => normalize(t) === theme)) return false;
     if (q) {
       const inText = normalize(b.title).includes(q) || normalize(b.author).includes(q);

@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Loader2, Upload, X } from 'lucide-react';
-import type { BookDraft, LookupResult, Shelf } from '../types';
+import type { BookDraft, LookupResult, PurchaseLinkPreview, Shelf } from '../types';
+import type { LibraryMetadata } from '../hooks/useLibraryMetadata';
 import { CoverFetchError, compressToWebp, fetchBestCover } from '../utils/imageCompressor';
+import { normaliserAuteur, normaliserListeThemes, normaliserTheme, stripAccents } from '../utils/normalizers';
+import { fetchLinkPreview } from '../services/linkPreviewService';
 import Modal from './Modal';
+import PurchaseLinkCard from './PurchaseLinkCard';
 
 interface Props {
   mode: 'create' | 'edit';
+  metadata: LibraryMetadata;
   initial: BookDraft;
   /** Couverture déjà stockée (mode édition). */
   existingCoverUrl?: string;
@@ -26,6 +31,7 @@ const SHELVES: { id: Shelf; label: string }[] = [
 
 export default function BookFormModal({
   mode,
+  metadata,
   initial,
   existingCoverUrl = '',
   externalCoverUrls = [],
@@ -39,9 +45,15 @@ export default function BookFormModal({
   const [isbn, setIsbn] = useState(initial.isbn);
   const [description, setDescription] = useState(initial.description);
   const [pageCount, setPageCount] = useState(initial.pageCount > 0 ? String(initial.pageCount) : '');
-  const [themes, setThemes] = useState<string[]>(initial.themes);
+  const [themes, setThemes] = useState<string[]>(() => normaliserListeThemes(initial.themes));
   const [themeInput, setThemeInput] = useState('');
   const [shelf, setShelf] = useState<Shelf>(initial.shelf);
+  const [purchaseUrl, setPurchaseUrl] = useState(initial.purchaseLink?.url ?? '');
+  const [purchaseTitle, setPurchaseTitle] = useState(initial.purchaseLink?.title ?? '');
+  const [purchasePreview, setPurchasePreview] = useState<PurchaseLinkPreview | undefined>(initial.purchaseLink);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const requestId = useRef(0);
+  const purchaseTitleTouched = useRef(Boolean(initial.purchaseLink));
 
   const [file, setFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
@@ -74,9 +86,53 @@ export default function BookFormModal({
     [],
   );
 
+  useEffect(() => {
+    const url = purchaseUrl.trim();
+    const request = ++requestId.current;
+    if (!url) {
+      setPurchasePreview(undefined);
+      setPurchaseTitle('');
+      setPreviewLoading(false);
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      setPurchasePreview(undefined);
+      setPreviewLoading(false);
+      return;
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      setPurchasePreview(undefined);
+      setPreviewLoading(false);
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      setPreviewLoading(true);
+      void fetchLinkPreview(url)
+        .then((preview) => {
+          if (request !== requestId.current) return;
+          setPurchasePreview(preview);
+          if (!purchaseTitleTouched.current) setPurchaseTitle(preview.title);
+        })
+        .finally(() => {
+          if (request === requestId.current) setPreviewLoading(false);
+        });
+    }, 500);
+    return () => window.clearTimeout(timeout);
+  }, [purchaseUrl]);
+
   const externalPreview = mode === 'create' && !dropExternal ? externalCoverUrls[0] || null : null;
   const previewSrc = filePreview ?? externalPreview ?? (existingCoverUrl || null);
   const showPreview = previewSrc !== null && !(previewSrc === externalPreview && previewBroken);
+  const showPurchaseLink = shelf === 'wishlist' || Boolean(initial.purchaseLink);
+  const activePurchasePreview =
+    purchasePreview && purchasePreview.url === purchaseUrl.trim()
+      ? { ...purchasePreview, title: purchaseTitle.trim() || purchasePreview.title }
+      : undefined;
   const sourceLabels: { key: keyof NonNullable<LookupResult['sources']>; label: string }[] = [
     { key: 'cover', label: 'cover' },
     { key: 'title', label: 'titre' },
@@ -89,6 +145,39 @@ export default function BookFormModal({
     .filter(({ key }) => lookupSources?.[key])
     .map(({ key, label }) => `${label}: ${lookupSources?.[key]}`)
     .join('; ');
+  const authorQuery = author.slice(author.lastIndexOf(',') + 1).trim();
+  const normalizedAuthorQuery = stripAccents(authorQuery).toLowerCase();
+  const authorSuggestions = normalizedAuthorQuery
+    ? metadata.authors
+        .filter((candidate) => stripAccents(candidate).toLowerCase().includes(normalizedAuthorQuery))
+        .sort((a, b) => {
+          const aNormalized = stripAccents(a).toLowerCase();
+          const bNormalized = stripAccents(b).toLowerCase();
+          const aStarts = aNormalized.startsWith(normalizedAuthorQuery);
+          const bStarts = bNormalized.startsWith(normalizedAuthorQuery);
+          if (aStarts !== bStarts) return aStarts ? -1 : 1;
+          const countDifference =
+            (metadata.authorCounts.get(b) ?? 0) - (metadata.authorCounts.get(a) ?? 0);
+          return countDifference || a.localeCompare(b, 'fr');
+        })
+        .slice(0, 6)
+    : [];
+  const normalizedThemeQuery = stripAccents(themeInput.trim()).toLowerCase();
+  const existingThemes = new Set(themes.map(normaliserTheme));
+  const themeSuggestions = normalizedThemeQuery
+    ? metadata.themes
+        .filter(
+          (theme) =>
+            !existingThemes.has(theme) &&
+            stripAccents(theme).toLowerCase().includes(normalizedThemeQuery),
+        )
+        .sort((a, b) => {
+          const countDifference =
+            (metadata.themeCounts.get(b) ?? 0) - (metadata.themeCounts.get(a) ?? 0);
+          return countDifference || a.localeCompare(b, 'fr');
+        })
+        .slice(0, 6)
+    : [];
 
   function searchGoogle() {
     const trimmedTitle = title.trim();
@@ -128,9 +217,9 @@ export default function BookFormModal({
   }
 
   function commitTheme(raw: string): string[] {
-    const t = raw.trim().replace(/,+$/, '').trim();
+    const t = normaliserTheme(raw.replace(/,+$/, ''));
     if (!t) return themes;
-    const next = themes.some((x) => x.toLowerCase() === t.toLowerCase()) ? themes : [...themes, t];
+    const next = normaliserListeThemes([...themes, t]);
     setThemes(next);
     setThemeInput('');
     return next;
@@ -155,14 +244,37 @@ export default function BookFormModal({
       setError('Le nombre de pages doit être un entier positif ou nul.');
       return;
     }
+    let resolvedPurchaseLink: PurchaseLinkPreview | undefined;
+    const trimmedPurchaseUrl = purchaseUrl.trim();
+    if (trimmedPurchaseUrl) {
+      try {
+        const parsedUrl = new URL(trimmedPurchaseUrl);
+        if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+          throw new Error('Seules les adresses HTTP et HTTPS sont acceptées.');
+        }
+        const preview =
+          purchasePreview?.url === trimmedPurchaseUrl
+            ? purchasePreview
+            : await fetchLinkPreview(trimmedPurchaseUrl);
+        resolvedPurchaseLink = {
+          ...preview,
+          title: purchaseTitleTouched.current ? purchaseTitle.trim() || preview.title : preview.title,
+        };
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'URL invalide.');
+        return;
+      }
+    }
+
     const draft: BookDraft = {
       isbn: isbn.replace(/[\s-]/g, '').toUpperCase(),
       title: title.trim(),
-      author: author.trim(),
+      author: normaliserAuteur(author),
       description: description.trim(),
       pageCount: pages,
-      themes: commitTheme(themeInput),
+      themes: normaliserListeThemes(commitTheme(themeInput)),
       shelf,
+      purchaseLink: resolvedPurchaseLink,
     };
 
     setBusy(true);
@@ -261,7 +373,7 @@ export default function BookFormModal({
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
+              <div className="relative">
                 <label className="label" htmlFor="f-author">Auteur</label>
                 <input
                   id="f-author"
@@ -271,7 +383,27 @@ export default function BookFormModal({
                     setAuthor(e.target.value);
                     setGoogleSearchError(null);
                   }}
+                  onBlur={() => setAuthor(normaliserAuteur(author))}
                 />
+                {authorSuggestions.length > 0 && (
+                  <ul className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded border border-[#2C3440] bg-[#1E242B] shadow-lg">
+                    {authorSuggestions.map((suggestion) => (
+                      <li key={suggestion}>
+                        <button
+                          type="button"
+                          className="w-full px-3 py-2 text-left text-sm text-white hover:bg-[#2C3440]"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            const prefix = author.slice(0, author.lastIndexOf(',') + 1);
+                            setAuthor(`${prefix}${prefix ? ' ' : ''}${suggestion}`);
+                          }}
+                        >
+                          {suggestion}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -304,7 +436,7 @@ export default function BookFormModal({
             </div>
             <div>
               <label className="label" htmlFor="f-themes">Thèmes (Entrée ou virgule pour ajouter)</label>
-              <div className="input flex flex-wrap items-center gap-1.5 py-1.5">
+              <div className="relative input flex flex-wrap items-center gap-1.5 py-1.5">
                 {themes.map((t) => (
                   <span key={t} className="chip">
                     {t}
@@ -321,6 +453,22 @@ export default function BookFormModal({
                   onKeyDown={onThemeKey}
                   onBlur={() => commitTheme(themeInput)}
                 />
+                {themeSuggestions.length > 0 && (
+                  <ul className="absolute left-0 top-full z-20 mt-1 max-h-48 w-full overflow-y-auto rounded border border-[#2C3440] bg-[#1E242B] shadow-lg">
+                    {themeSuggestions.map((suggestion) => (
+                      <li key={suggestion}>
+                        <button
+                          type="button"
+                          className="w-full px-3 py-2 text-left text-sm text-white hover:bg-[#2C3440]"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => commitTheme(suggestion)}
+                        >
+                          {suggestion}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
             <fieldset>
@@ -341,6 +489,62 @@ export default function BookFormModal({
                 ))}
               </div>
             </fieldset>
+            {showPurchaseLink && (
+              <section className="space-y-2 border-t border-line pt-4">
+                <label className="label" htmlFor="f-purchase-link">Lien en ligne (optionnel)</label>
+                <div className="flex gap-2">
+                  <input
+                    id="f-purchase-link"
+                    type="url"
+                    className="input min-w-0"
+                    placeholder="https://www.fnac.com/..."
+                    value={purchaseUrl}
+                    onChange={(event) => {
+                      purchaseTitleTouched.current = false;
+                      setPurchaseUrl(event.target.value);
+                    }}
+                  />
+                  {purchaseUrl && (
+                    <button
+                      type="button"
+                      className="btn-ghost flex-shrink-0 px-3"
+                      aria-label="Effacer le lien"
+                      title="Effacer le lien"
+                      onClick={() => {
+                        purchaseTitleTouched.current = false;
+                        setPurchaseUrl('');
+                      }}
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+                {previewLoading && (
+                  <p className="flex items-center gap-2 text-xs text-muted">
+                    <Loader2 size={13} className="animate-spin" />
+                    Récupération de l’aperçu du lien...
+                  </p>
+                )}
+                {activePurchasePreview && (
+                  <div className="space-y-2">
+                    <label className="label" htmlFor="f-purchase-title">Libellé de l’aperçu</label>
+                    <input
+                      id="f-purchase-title"
+                      className="input"
+                      value={purchaseTitle}
+                      onChange={(event) => {
+                        purchaseTitleTouched.current = true;
+                        setPurchaseTitle(event.target.value);
+                      }}
+                    />
+                    <PurchaseLinkCard
+                      purchaseLink={activePurchasePreview}
+                      fallbackCoverUrl={showPreview ? previewSrc ?? undefined : undefined}
+                    />
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         </div>
 

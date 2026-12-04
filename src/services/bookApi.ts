@@ -1,4 +1,5 @@
 import type { LookupResult, LookupSource } from '../types';
+import { normaliserAuteur, normaliserListeThemes } from '../utils/normalizers';
 
 type LookupField = 'title' | 'author' | 'description' | 'pageCount' | 'themes' | 'cover';
 
@@ -385,7 +386,9 @@ function mergeResults(isbn: string, results: SourceResult[]): LookupResult | nul
   const themeResults = themesPriority
     .map((source) => results.find((result) => result.source === source))
     .filter((result): result is SourceResult => result !== undefined);
-  const themes = cleanThemes(themeResults.flatMap((result) => result.themes ?? [])).slice(0, 6);
+  const themes = normaliserListeThemes(
+    cleanThemes(themeResults.flatMap((result) => result.themes ?? [])),
+  ).slice(0, 6);
   const coverResult = ['googlebook', 'openlibrary', 'wikidata']
     .map((source) => results.find((result) => result.source === source && result.coverUrls?.length))
     .find((result) => result !== undefined);
@@ -406,7 +409,7 @@ function mergeResults(isbn: string, results: SourceResult[]): LookupResult | nul
     draft: {
       isbn,
       title: title.value,
-      author: author?.value ?? '',
+      author: normaliserAuteur(author?.value ?? ''),
       description: descriptionResult?.description?.trim() ?? '',
       pageCount: pageResult?.pageCount ?? 0,
       themes,
