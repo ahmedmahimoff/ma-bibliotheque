@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, Dispatch, DragEvent, SetStateAction } from 'react';
+import type { ChangeEvent, DragEvent } from 'react';
 import { BookOpen, Loader2, Trash2, X } from 'lucide-react';
 import type { BookDraft, LookupResult } from '../types';
 import type { LibraryMetadata } from '../hooks/useLibraryMetadata';
@@ -10,9 +10,13 @@ import Modal from './Modal';
 interface Props {
   metadata: LibraryMetadata;
   queue: string[];
-  setQueue: Dispatch<SetStateAction<string[]>>;
+  syncStatus: 'loading' | 'synced' | 'saving' | 'error';
+  syncError: string | null;
+  onAddEntries: (isbns: string[]) => Promise<void>;
+  onRemoveIsbn: (isbn: string) => Promise<void>;
+  onClearQueue: () => Promise<void>;
   existingIsbns: string[];
-  onSubmit: (draft: BookDraft, cover: Blob | null) => Promise<void>;
+  onSubmit: (draft: BookDraft, cover: Blob | null, queuedIsbn: string) => Promise<void>;
 }
 
 const EMPTY_DRAFT: Omit<BookDraft, 'shelf'> = {
@@ -37,7 +41,17 @@ function csvRows(content: string): string[] {
     .filter((row, index) => !(index === 0 && /^(isbn(?:-10|-13)?|ean)$/i.test(row)));
 }
 
-export default function BulkImportView({ metadata, queue, setQueue, existingIsbns, onSubmit }: Props) {
+export default function BulkImportView({
+  metadata,
+  queue,
+  syncStatus,
+  syncError,
+  onAddEntries,
+  onRemoveIsbn,
+  onClearQueue,
+  existingIsbns,
+  onSubmit,
+}: Props) {
   const [manualInput, setManualInput] = useState('');
   const [feedback, setFeedback] = useState('');
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
@@ -48,8 +62,15 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
   const [lookupNotice, setLookupNotice] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
   const csvInput = useRef<HTMLInputElement>(null);
   const existingIsbnSet = new Set(existingIsbns.map((isbn) => normalizeIsbn(isbn)).filter(Boolean));
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const timeout = window.setTimeout(() => setConfirmClear(false), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [confirmClear]);
 
   useEffect(() => {
     if (!selectedIsbn) return;
@@ -77,7 +98,7 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
     };
   }, [selectedIsbn]);
 
-  function addEntries(entries: string[]) {
+  async function addEntries(entries: string[]) {
     const batch = new Set<string>();
     let invalid = 0;
     let duplicates = 0;
@@ -95,7 +116,12 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
     }
 
     if (batch.size > 0) {
-      setQueue((current) => [...current, ...[...batch].filter((isbn) => !current.includes(isbn))]);
+      try {
+        await onAddEntries([...batch]);
+      } catch {
+        setFeedback('Impossible de synchroniser les ISBN. Réessaie lorsque la connexion sera rétablie.');
+        return;
+      }
     }
     setFeedback(
       `${batch.size} ISBN ajouté${batch.size > 1 ? 's' : ''} à la file${duplicates ? `, ${duplicates} doublon${duplicates > 1 ? 's' : ''} ignoré${duplicates > 1 ? 's' : ''}` : ''}${invalid ? `, ${invalid} entrée${invalid > 1 ? 's' : ''} invalide${invalid > 1 ? 's' : ''}` : ''}.`,
@@ -109,7 +135,7 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
       return;
     }
     try {
-      addEntries(csvRows(await file.text()));
+      await addEntries(csvRows(await file.text()));
     } catch {
       setFeedback('Impossible de lire ce fichier CSV.');
     }
@@ -180,6 +206,27 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
     setLookupBusy(false);
   }
 
+  async function removeEntry(isbn: string) {
+    try {
+      await onRemoveIsbn(isbn);
+    } catch {
+      setFeedback('Impossible de retirer cet ISBN de la file synchronisée.');
+    }
+  }
+
+  async function clearQueue() {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setConfirmClear(false);
+    try {
+      await onClearQueue();
+    } catch {
+      setFeedback('Impossible de vider la file synchronisée.');
+    }
+  }
+
   const initial: BookDraft = {
     ...(lookupResult?.draft ?? { ...EMPTY_DRAFT, isbn: selectedIsbn ?? '' }),
     shelf: 'library',
@@ -199,7 +246,7 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
           className="space-y-3 rounded-lg border border-line bg-card p-4"
           onSubmit={(event) => {
             event.preventDefault();
-            addEntries(manualInput.split(/[,\r\n]+/));
+            void addEntries(manualInput.split(/[,\r\n]+/));
             setManualInput('');
           }}
         >
@@ -250,20 +297,24 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
       </div>
 
       {feedback && <p role="status" className="text-sm text-muted">{feedback}</p>}
+      {syncError && <p role="alert" className="text-sm text-danger">Erreur de synchronisation : {syncError}</p>}
 
       <div>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-medium">File d’import</h2>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+            <span className="text-xs text-muted" role="status" aria-live="polite">
+              {syncStatus === 'loading' ? 'Chargement…' : syncStatus === 'saving' ? 'Sauvegarde…' : syncStatus === 'error' ? 'Non synchronisé' : 'Synchronisé'}
+            </span>
             <span className="text-sm text-muted">{queue.length} ISBN</span>
             {queue.length > 0 && (
               <>
-                <button type="button" className="btn-ghost text-xs" onClick={() => setQueue([])}>
-                  <Trash2 size={14} />
-                  Vider la file
-                </button>
                 <button type="button" className="btn-primary" onClick={startBatch}>
                   Commencer la validation
+                </button>
+                <button type="button" className="btn-ghost text-xs" onClick={() => void clearQueue()}>
+                  <Trash2 size={14} />
+                  {confirmClear ? 'Confirmer ?' : 'Vider la file'}
                 </button>
               </>
             )}
@@ -292,7 +343,7 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
                 <button
                   type="button"
                   aria-label={`Retirer l’ISBN ${isbn} de la file`}
-                  onClick={() => setQueue((current) => current.filter((entry) => entry !== isbn))}
+                  onClick={() => void removeEntry(isbn)}
                   className="absolute right-1 top-1 rounded bg-ink/90 p-1 text-muted hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <X size={12} />
@@ -322,9 +373,8 @@ export default function BulkImportView({ metadata, queue, setQueue, existingIsbn
           batchProgress={batchIndex === null ? undefined : { current: batchStep, total: batchTotal }}
           onSkip={batchIndex === null ? undefined : skipBatchBook}
           onSubmit={async (draft, cover) => {
-            await onSubmit(draft, cover);
+            await onSubmit(draft, cover, selectedIsbn);
             const remaining = queue.filter((isbn) => isbn !== selectedIsbn);
-            setQueue(remaining);
             if (batchIndex === null || remaining.length === 0) {
               closeForm();
               return;

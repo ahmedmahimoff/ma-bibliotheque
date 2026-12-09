@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
 const env = import.meta.env;
+const RULES_ADMIN_UID = 's4XDniZw7tOyNxyRNnDykkWKXIh1';
 
 const firebaseConfigValues = [
   env.VITE_FIREBASE_API_KEY,
@@ -31,5 +32,5 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 
-/** UID admin optionnel côté interface (la vraie sécurité reste dans les règles Firebase). */
-export const ADMIN_UID: string = env.VITE_ADMIN_UID ?? '';
+/** Doit correspondre à l'UID admin déclaré dans firestore.rules. */
+export const ADMIN_UID: string = env.VITE_ADMIN_UID?.trim() || RULES_ADMIN_UID;

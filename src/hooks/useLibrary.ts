@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Book, BookDraft, Loan, LoanInput } from '../types';
-import { createBook, deleteBook, fetchBooks, updateBook } from '../services/bookService';
+import { createBook, createQueuedBook, deleteBook, fetchBooks, updateBook } from '../services/bookService';
 import type { BookPatch } from '../services/bookService';
 import { fetchLoans, lendBook, returnLoan } from '../services/loanService';
 
@@ -51,6 +51,12 @@ export function useLibrary(isAdmin: boolean) {
     return book;
   }, []);
 
+  const addQueuedBook = useCallback(async (draft: BookDraft, cover: Blob | null, queuedIsbn: string) => {
+    const book = await createQueuedBook(draft, cover, queuedIsbn);
+    setBooks((prev) => [book, ...prev]);
+    return book;
+  }, []);
+
   const editBook = useCallback(
     async (book: Book, patch: BookPatch, cover?: Blob | null) => {
       const updated = await updateBook(book, patch, cover);
@@ -80,5 +86,5 @@ export function useLibrary(isAdmin: boolean) {
     setBooks((prev) => prev.map((b) => (b.id === loan.bookId ? { ...b, activeLoanId: null } : b)));
   }, []);
 
-  return { books, loans, loading, error, addBook, editBook, removeBook, lend, giveBack };
+  return { books, loans, loading, error, addBook, addQueuedBook, editBook, removeBook, lend, giveBack };
 }

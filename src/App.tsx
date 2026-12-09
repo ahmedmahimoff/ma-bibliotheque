@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { isFirebaseConfigured } from './lib/firebase';
 import { useAuth } from './hooks/useAuth';
 import { useLibrary } from './hooks/useLibrary';
+import { useImportQueue } from './hooks/useImportQueue';
 import { useLibraryMetadata } from './hooks/useLibraryMetadata';
 import type { BookDraft, FilterState, Loan, Tab } from './types';
 import { applyFilters, EMPTY_FILTERS } from './utils/filters';
@@ -45,7 +46,7 @@ function Library() {
   const lib = useLibrary(isAdmin);
 
   const [tab, setTab] = useState<Tab>('library');
-  const [fileQueue, setFileQueue] = useState<string[]>([]);
+  const importQueue = useImportQueue(isAdmin);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [modal, setModal] = useState<ModalState>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -76,7 +77,7 @@ function Library() {
     library: lib.books.filter((b) => b.shelf === 'library').length,
     wishlist: lib.books.filter((b) => b.shelf === 'wishlist').length,
     loans: lib.loans.filter((l) => !l.returnedAt).length,
-    import: fileQueue.length,
+    import: importQueue.queue.length,
   };
 
   const current = modal && 'id' in modal ? lib.books.find((b) => b.id === modal.id) : undefined;
@@ -159,11 +160,16 @@ function Library() {
         ) : tab === 'import' && isAdmin ? (
           <BulkImportView
             metadata={metadata}
-            queue={fileQueue}
-            setQueue={setFileQueue}
+            queue={importQueue.queue}
+            syncStatus={importQueue.syncStatus}
+            syncError={importQueue.syncError}
+            onAddEntries={importQueue.addToQueue}
+            onRemoveIsbn={importQueue.removeFromQueue}
+            onClearQueue={importQueue.clearQueue}
             existingIsbns={lib.books.map((book) => book.isbn)}
-            onSubmit={async (draft: BookDraft, cover) => {
-              await lib.addBook(draft, cover);
+            onSubmit={async (draft: BookDraft, cover, queuedIsbn) => {
+              await lib.addQueuedBook(draft, cover, queuedIsbn);
+              importQueue.removeLocal(queuedIsbn);
               notify('Livre ajouté.');
             }}
           />

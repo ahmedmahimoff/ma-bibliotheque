@@ -22,7 +22,7 @@ export function useAuth() {
 
   const logout = useCallback(() => signOut(auth), []);
 
-  const isAdmin = user !== null && (ADMIN_UID === '' || user.uid === ADMIN_UID);
+  const isAdmin = user !== null && user.uid === ADMIN_UID;
 
   return { user, ready, isAdmin, login, logout };
 }

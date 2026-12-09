@@ -1,6 +1,18 @@
-import { collection, deleteDoc, deleteField, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  arrayRemove,
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDocs,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
+import { importQueueRef } from './importQueueService';
 import type { Book, BookDraft } from '../types';
 
 const booksCol = collection(db, 'books');
@@ -20,7 +32,7 @@ export async function fetchBooks(): Promise<Book[]> {
   return books.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function createBook(draft: BookDraft, cover: Blob | null): Promise<Book> {
+async function prepareBook(draft: BookDraft, cover: Blob | null) {
   const bookRef = doc(booksCol);
   const id = bookRef.id;
   let coverStoragePath = '';
@@ -45,7 +57,29 @@ export async function createBook(draft: BookDraft, cover: Blob | null): Promise<
     createdAt: now,
     updatedAt: now,
   };
+  return { bookRef, book };
+}
+
+export async function createBook(draft: BookDraft, cover: Blob | null): Promise<Book> {
+  const { bookRef, book } = await prepareBook(draft, cover);
   await setDoc(bookRef, book);
+  return book;
+}
+
+export async function createQueuedBook(
+  draft: BookDraft,
+  cover: Blob | null,
+  queuedIsbn: string,
+): Promise<Book> {
+  const { bookRef, book } = await prepareBook(draft, cover);
+  const batch = writeBatch(db);
+  batch.set(bookRef, book);
+  batch.set(
+    importQueueRef,
+    { isbns: arrayRemove(queuedIsbn), updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+  await batch.commit();
   return book;
 }
 

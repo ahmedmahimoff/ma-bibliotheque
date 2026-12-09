@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Remplace par l'UID de ton compte administrateur (Console > Authentication > Utilisateurs)
+    // Cet UID doit correspondre à VITE_ADMIN_UID dans la configuration de l'application.
     function isAdmin() {
       return request.auth != null && request.auth.uid == 's4XDniZw7tOyNxyRNnDykkWKXIh1';
     }
@@ -15,6 +15,11 @@ service cloud.firestore {
 
     // Prêts : strictement privés (lecture ET écriture admin)
     match /loans/{loanId} {
+      allow read, write: if isAdmin();
+    }
+
+    // File d'import unique, privée à l'administrateur.
+    match /metadata/importQueue {
       allow read, write: if isAdmin();
     }
   }
