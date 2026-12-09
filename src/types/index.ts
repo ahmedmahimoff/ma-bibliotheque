@@ -1,6 +1,6 @@
 export type Shelf = 'library' | 'wishlist';
 export type ReadingStatus = 'unread' | 'reading' | 'read';
-export type Tab = 'library' | 'wishlist' | 'loans';
+export type Tab = 'library' | 'wishlist' | 'loans' | 'import';
 
 export const STATUS_LABELS: Record<ReadingStatus, string> = {
   unread: 'Pas lu',

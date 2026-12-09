@@ -13,6 +13,8 @@ interface Props {
   mode: 'create' | 'edit';
   metadata: LibraryMetadata;
   initial: BookDraft;
+  batchProgress?: { current: number; total: number };
+  onSkip?: () => void;
   /** Couverture déjà stockée (mode édition). */
   existingCoverUrl?: string;
   /** Couvertures proposées par les APIs (mode création). */
@@ -33,6 +35,8 @@ export default function BookFormModal({
   mode,
   metadata,
   initial,
+  batchProgress,
+  onSkip,
   existingCoverUrl = '',
   externalCoverUrls = [],
   lookupSources,
@@ -311,6 +315,11 @@ export default function BookFormModal({
   return (
     <Modal wide title={mode === 'create' ? 'Vérifier et enregistrer' : 'Modifier le livre'} onClose={onCancel}>
       <form onSubmit={handleForm} className="space-y-5">
+        {batchProgress && (
+          <p className="rounded-md border border-line bg-ink px-3 py-2 text-sm text-muted">
+            Validation en cours : {batchProgress.current} / {batchProgress.total}
+          </p>
+        )}
         {notice && <p className="rounded-md border border-line bg-ink px-3 py-2 text-sm text-muted">{notice}</p>}
         {provenance && (
           <p className="rounded-md border border-[#2C3440] bg-[#14181C] px-3 py-2 font-mono text-xs text-[#99AABB]">
@@ -555,6 +564,11 @@ export default function BookFormModal({
 
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={onCancel}>Annuler</button>
+          {onSkip && (
+            <button type="button" className="btn-ghost" disabled={busy} onClick={onSkip}>
+              Passer
+            </button>
+          )}
           {coverError && (
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => void submit(true)}>
               Enregistrer sans couverture

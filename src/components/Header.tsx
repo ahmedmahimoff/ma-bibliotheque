@@ -7,7 +7,7 @@ interface HeaderProps {
   query: string;
   onQuery: (q: string) => void;
   isAdmin: boolean;
-  counts: { library: number; wishlist: number; loans: number };
+  counts: { library: number; wishlist: number; loans: number; import: number };
   onAdd: () => void;
   onLogin: () => void;
   onLogout: () => void;
@@ -18,7 +18,12 @@ export default function Header({ tab, onTab, query, onQuery, isAdmin, counts, on
     { id: 'library', label: 'Ma Bibliothèque', count: counts.library },
     { id: 'wishlist', label: 'Liste de souhaits', count: counts.wishlist },
   ];
-  if (isAdmin) tabs.push({ id: 'loans', label: 'Prêts', count: counts.loans });
+  if (isAdmin) {
+    tabs.push(
+      { id: 'loans', label: 'Prêts', count: counts.loans },
+      { id: 'import', label: 'Import', count: counts.import },
+    );
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink/95 backdrop-blur">

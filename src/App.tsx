@@ -4,7 +4,7 @@ import { isFirebaseConfigured } from './lib/firebase';
 import { useAuth } from './hooks/useAuth';
 import { useLibrary } from './hooks/useLibrary';
 import { useLibraryMetadata } from './hooks/useLibraryMetadata';
-import type { FilterState, Loan, Tab } from './types';
+import type { BookDraft, FilterState, Loan, Tab } from './types';
 import { applyFilters, EMPTY_FILTERS } from './utils/filters';
 import { todayStr } from './utils/dates';
 import Header from './components/Header';
@@ -13,6 +13,7 @@ import BookGrid from './components/BookGrid';
 import BookDetailModal from './components/BookDetailModal';
 import BookFormModal from './components/BookFormModal';
 import AddBookModal from './components/AddBookModal';
+import BulkImportView from './components/BulkImportView';
 import LoanModal from './components/LoanModal';
 import LoansView from './components/LoansView';
 import LoginModal from './components/LoginModal';
@@ -44,6 +45,7 @@ function Library() {
   const lib = useLibrary(isAdmin);
 
   const [tab, setTab] = useState<Tab>('library');
+  const [fileQueue, setFileQueue] = useState<string[]>([]);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [modal, setModal] = useState<ModalState>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -52,7 +54,7 @@ function Library() {
   // Onglet « Prêts » et modales admin : fermés dès que l'admin se déconnecte
   useEffect(() => {
     if (isAdmin) return;
-    setTab((t) => (t === 'loans' ? 'library' : t));
+    setTab((t) => (t === 'loans' || t === 'import' ? 'library' : t));
     setModal((m) => (m && (m.kind === 'edit' || m.kind === 'lend' || m.kind === 'add') ? null : m));
   }, [isAdmin]);
 
@@ -66,7 +68,7 @@ function Library() {
     [lib.loans, today],
   );
   const shelfBooks = useMemo(
-    () => (tab === 'loans' ? [] : lib.books.filter((b) => b.shelf === tab)),
+    () => (tab === 'library' || tab === 'wishlist' ? lib.books.filter((b) => b.shelf === tab) : []),
     [lib.books, tab],
   );
   const visible = useMemo(() => applyFilters(shelfBooks, filters), [shelfBooks, filters]);
@@ -74,6 +76,7 @@ function Library() {
     library: lib.books.filter((b) => b.shelf === 'library').length,
     wishlist: lib.books.filter((b) => b.shelf === 'wishlist').length,
     loans: lib.loans.filter((l) => !l.returnedAt).length,
+    import: fileQueue.length,
   };
 
   const current = modal && 'id' in modal ? lib.books.find((b) => b.id === modal.id) : undefined;
@@ -152,6 +155,17 @@ function Library() {
             query={filters.query}
             onReturn={giveBack}
             onOpenBook={(id) => setModal({ kind: 'detail', id })}
+          />
+        ) : tab === 'import' && isAdmin ? (
+          <BulkImportView
+            metadata={metadata}
+            queue={fileQueue}
+            setQueue={setFileQueue}
+            existingIsbns={lib.books.map((book) => book.isbn)}
+            onSubmit={async (draft: BookDraft, cover) => {
+              await lib.addBook(draft, cover);
+              notify('Livre ajouté.');
+            }}
           />
         ) : (
           <>

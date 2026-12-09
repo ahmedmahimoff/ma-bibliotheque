@@ -6,4 +6,15 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@jsquash/webp'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/firebase/') || id.includes('/node_modules/@firebase/')) {
+            return 'firebase';
+          }
+        },
+      },
+    },
+  },
 });
